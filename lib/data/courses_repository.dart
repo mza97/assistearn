@@ -6,6 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/course.dart';
 import '../models/project.dart';
+import '../utils/markdown_frontmatter_parser.dart';
+
+/// Signature for loading Flutter's [AssetManifest] from an [AssetBundle].
+typedef AssetManifestLoader = Future<AssetManifest> Function(AssetBundle);
 
 /// Exception thrown when a Markdown course asset cannot be found or loaded.
 class CourseAssetNotFoundException implements Exception {
@@ -39,18 +43,42 @@ class ProjectNotFoundException implements Exception {
   }
 }
 
+/// Exception thrown when an operation targets a course not present in a
+/// project.
+class CourseNotFoundException implements Exception {
+  /// Creates a [CourseNotFoundException] for the missing [courseId] in
+  /// [projectId].
+  const CourseNotFoundException(this.projectId, this.courseId);
+
+  /// The identifier of the project searched.
+  final String projectId;
+
+  /// The identifier of the course that could not be found.
+  final String courseId;
+
+  @override
+  String toString() {
+    return 'CourseNotFoundException: No course "$courseId" found in project '
+        '"$projectId".';
+  }
+}
+
 /// Manages local persistence of [Project] entries, locale preferences, and
 /// embedded Markdown course assets.
 class CoursesRepository {
   /// Creates a [CoursesRepository].
   ///
-  /// Optional [preferences], [assetBundle], and [idGenerator] parameters can
-  /// be injected to simplify dependency injection and unit testing.
+  /// Optional [preferences], [assetBundle], [assetManifestLoader], and
+  /// [idGenerator] parameters can be injected to simplify dependency injection
+  /// and unit testing.
   CoursesRepository({
     this._preferences,
     AssetBundle? assetBundle,
+    AssetManifestLoader? assetManifestLoader,
     String Function()? idGenerator,
   }) : _assetBundle = assetBundle ?? rootBundle,
+       _assetManifestLoader =
+           assetManifestLoader ?? AssetManifest.loadFromAssetBundle,
        _idGenerator = idGenerator ?? _defaultIdGenerator;
 
   /// The `SharedPreferences` key storing the serialized list of projects.
@@ -62,42 +90,35 @@ class CoursesRepository {
   /// The supported UI locale language codes.
   static const Set<String> supportedLocaleCodes = <String>{'fr', 'en'};
 
-  static const List<Course> _bundledCourses = <Course>[
-    Course(
-      id: 'asset_sample_dart',
-      title: 'Introduction à Dart',
-      labels: <String>['Dart', 'Bases'],
-      assetPath: 'assets/courses/sample_dart.md',
-    ),
-    Course(
-      id: 'asset_dart_async',
-      title: 'Programmation Asynchrone en Dart',
-      labels: <String>['Dart', 'Async', 'Flutter'],
-      assetPath: 'assets/courses/dart_async.md',
-    ),
-    Course(
-      id: 'asset_spring_boot_rest',
-      title: 'API REST avec Java et Spring Boot',
-      labels: <String>['Java', 'Spring', 'REST'],
-      assetPath: 'assets/courses/spring_boot_rest.md',
-    ),
-    Course(
-      id: 'asset_sql_joins',
-      title: 'Les Jointures SQL',
-      labels: <String>['SQL', 'Base de données'],
-      assetPath: 'assets/courses/sql_joins.md',
-    ),
-  ];
-
   static int _lastGeneratedTimestamp = 0;
 
   SharedPreferences? _preferences;
   final AssetBundle _assetBundle;
+  final AssetManifestLoader _assetManifestLoader;
   final String Function() _idGenerator;
 
-  /// Returns the catalog of bundled Markdown courses with default metadata.
-  List<Course> getAvailableAssetCourses() {
-    return List<Course>.unmodifiable(_bundledCourses);
+  /// Dynamically discovers all `.md` files bundled under `assets/courses/`
+  /// using Flutter's [AssetManifest] and parses their YAML frontmatter.
+  Future<List<ParsedMarkdownAsset>> discoverAssetCourses() async {
+    final manifest = await _assetManifestLoader(_assetBundle);
+    final mdPaths =
+        manifest
+            .listAssets()
+            .where(
+              (assetPath) =>
+                  assetPath.startsWith('assets/courses/') &&
+                  assetPath.toLowerCase().endsWith('.md'),
+            )
+            .toList()
+          ..sort();
+
+    final results = await Future.wait<ParsedMarkdownAsset>(
+      mdPaths.map((path) async {
+        final rawContent = await _assetBundle.loadString(path);
+        return MarkdownFrontmatterParser.parse(path, rawContent);
+      }),
+    );
+    return List<ParsedMarkdownAsset>.unmodifiable(results);
   }
 
   /// Creates a [Course] bound to an embedded Markdown [assetPath] with a
@@ -239,7 +260,91 @@ class CoursesRepository {
     return updatedProject;
   }
 
-  /// Loads the raw Markdown content located at [assetPath].
+  /// Replaces an existing course matching [updatedCourse]'s `id` inside the
+  /// project identified by [projectId], persists the update, and returns the
+  /// updated [Project].
+  ///
+  /// Throws a [ProjectNotFoundException] if [projectId] does not exist, a
+  /// [CourseNotFoundException] if the course is not in the project, or an
+  /// [ArgumentError] if [updatedCourse]'s title is blank.
+  Future<Project> updateCourseInProject(
+    String projectId,
+    Course updatedCourse,
+  ) async {
+    final trimmedTitle = updatedCourse.title.trim();
+    if (trimmedTitle.isEmpty) {
+      throw ArgumentError.value(
+        updatedCourse.title,
+        'updatedCourse.title',
+        'Course title cannot be empty.',
+      );
+    }
+
+    final existingProjects = await loadProjects();
+    final projectIndex = existingProjects.indexWhere(
+      (project) => project.id == projectId,
+    );
+    if (projectIndex == -1) {
+      throw ProjectNotFoundException(projectId);
+    }
+
+    final targetProject = existingProjects[projectIndex];
+    final courseIndex = targetProject.courses.indexWhere(
+      (course) => course.id == updatedCourse.id,
+    );
+    if (courseIndex == -1) {
+      throw CourseNotFoundException(projectId, updatedCourse.id);
+    }
+
+    final cleanedLabels = <String>{
+      for (final label in updatedCourse.labels)
+        if (label.trim().isNotEmpty) label.trim(),
+    };
+    final normalizedCourse = updatedCourse.copyWith(
+      title: trimmedTitle,
+      labels: List<String>.unmodifiable(cleanedLabels),
+    );
+
+    final updatedCourses = List<Course>.of(targetProject.courses);
+    updatedCourses[courseIndex] = normalizedCourse;
+    final updatedProject = targetProject.copyWith(courses: updatedCourses);
+
+    final updatedProjects = List<Project>.of(existingProjects);
+    updatedProjects[projectIndex] = updatedProject;
+    await saveProjects(updatedProjects);
+    return updatedProject;
+  }
+
+  /// Removes the course matching [courseId] from the project identified by
+  /// [projectId], persists the change, and returns the updated [Project].
+  ///
+  /// Throws a [ProjectNotFoundException] if [projectId] does not exist.
+  Future<Project> removeCourseFromProject(
+    String projectId,
+    String courseId,
+  ) async {
+    final existingProjects = await loadProjects();
+    final projectIndex = existingProjects.indexWhere(
+      (project) => project.id == projectId,
+    );
+    if (projectIndex == -1) {
+      throw ProjectNotFoundException(projectId);
+    }
+
+    final targetProject = existingProjects[projectIndex];
+    final updatedCourses = targetProject.courses
+        .where((course) => course.id != courseId)
+        .toList();
+    final updatedProject = targetProject.copyWith(courses: updatedCourses);
+
+    final updatedProjects = List<Project>.of(existingProjects);
+    updatedProjects[projectIndex] = updatedProject;
+    await saveProjects(updatedProjects);
+    return updatedProject;
+  }
+
+  /// Loads the Markdown body located at [assetPath] with any leading YAML
+  /// frontmatter block stripped.
   ///
   /// Throws a [CourseAssetNotFoundException] if [assetPath] is blank or cannot
   /// be loaded from the asset bundle.
@@ -250,7 +355,8 @@ class CoursesRepository {
     }
 
     try {
-      return await _assetBundle.loadString(trimmedPath);
+      final rawContent = await _assetBundle.loadString(trimmedPath);
+      return MarkdownFrontmatterParser.parse(trimmedPath, rawContent).body;
     } on FlutterError catch (error) {
       throw CourseAssetNotFoundException(trimmedPath, cause: error);
     }

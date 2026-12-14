@@ -75,10 +75,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noCoursesFound => 'No courses found';
 
   @override
+  String get noAssetCoursesAvailable => 'No Markdown files available.';
+
+  @override
   String get addCourse => 'Add a course';
 
   @override
   String get addCourseDialogTitle => 'Add a course to project';
+
+  @override
+  String get editCourseDialogTitle => 'Edit course';
 
   @override
   String get selectMarkdownFile => 'Markdown file (.md)';
@@ -93,7 +99,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get courseLabelsHint => 'Comma-separated labels (e.g. Java, Spring)';
 
   @override
+  String get newLabelHint => 'New label...';
+
+  @override
+  String get addLabelTooltip => 'Add this label';
+
+  @override
   String get add => 'Add';
+
+  @override
+  String get save => 'Save';
 
   @override
   String get allLabelsSelected => 'All labels';

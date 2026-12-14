@@ -1,3 +1,8 @@
+---
+title: Les Jointures en SQL
+labels: [SQL, Base de données]
+---
+
 # Les Jointures SQL (`INNER JOIN` & `LEFT JOIN`)
 
 Les jointures permettent de combiner des lignes issues de plusieurs tables relationnelles à partir d'une condition de correspondance (généralement clé primaire / clé étrangère).

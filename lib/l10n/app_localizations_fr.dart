@@ -75,10 +75,16 @@ class AppLocalizationsFr extends AppLocalizations {
   String get noCoursesFound => 'Aucun cours trouvé';
 
   @override
+  String get noAssetCoursesAvailable => 'Aucun fichier Markdown disponible.';
+
+  @override
   String get addCourse => 'Ajouter un cours';
 
   @override
   String get addCourseDialogTitle => 'Ajouter un cours au projet';
+
+  @override
+  String get editCourseDialogTitle => 'Modifier le cours';
 
   @override
   String get selectMarkdownFile => 'Fichier Markdown (.md)';
@@ -94,7 +100,16 @@ class AppLocalizationsFr extends AppLocalizations {
       'Labels séparés par des virgules (ex: Java, Spring)';
 
   @override
+  String get newLabelHint => 'Nouveau label...';
+
+  @override
+  String get addLabelTooltip => 'Ajouter ce label';
+
+  @override
   String get add => 'Ajouter';
+
+  @override
+  String get save => 'Enregistrer';
 
   @override
   String get allLabelsSelected => 'Tous les labels';

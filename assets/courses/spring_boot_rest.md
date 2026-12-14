@@ -1,3 +1,8 @@
+---
+title: API REST avec Spring Boot
+labels: [Java, Spring Boot, Backend]
+---
+
 # API REST avec Java et Spring Boot
 
 Spring Boot simplifie la création d'API REST grâce à l'auto-configuration et aux annotations dédiées du module **Spring Web**.

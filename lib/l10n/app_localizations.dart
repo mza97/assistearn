@@ -203,6 +203,12 @@ abstract class AppLocalizations {
   /// **'Aucun cours trouvé'**
   String get noCoursesFound;
 
+  /// No description provided for @noAssetCoursesAvailable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun fichier Markdown disponible.'**
+  String get noAssetCoursesAvailable;
+
   /// No description provided for @addCourse.
   ///
   /// In fr, this message translates to:
@@ -214,6 +220,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Ajouter un cours au projet'**
   String get addCourseDialogTitle;
+
+  /// No description provided for @editCourseDialogTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Modifier le cours'**
+  String get editCourseDialogTitle;
 
   /// No description provided for @selectMarkdownFile.
   ///
@@ -239,11 +251,29 @@ abstract class AppLocalizations {
   /// **'Labels séparés par des virgules (ex: Java, Spring)'**
   String get courseLabelsHint;
 
+  /// No description provided for @newLabelHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nouveau label...'**
+  String get newLabelHint;
+
+  /// No description provided for @addLabelTooltip.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter ce label'**
+  String get addLabelTooltip;
+
   /// No description provided for @add.
   ///
   /// In fr, this message translates to:
   /// **'Ajouter'**
   String get add;
+
+  /// No description provided for @save.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrer'**
+  String get save;
 
   /// No description provided for @allLabelsSelected.
   ///

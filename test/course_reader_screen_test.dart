@@ -236,6 +236,8 @@ Future<String> fetchGreeting(String userName) async {
         expect(tester.takeException(), isNull);
         expect(find.byType(HighlightView), findsNWidgets(2));
         expect(find.byKey(const Key('copy_code_button')), findsNWidgets(2));
+        expect(find.textContaining('labels: [Dart'), findsNothing);
+        expect(find.textContaining('title: Programmation'), findsNothing);
       },
     );
 

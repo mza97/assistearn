@@ -4,13 +4,16 @@ import '../data/courses_repository.dart';
 import '../l10n/app_localizations.dart';
 import '../models/course.dart';
 import '../models/project.dart';
+import '../utils/markdown_frontmatter_parser.dart';
 import '../widgets/label_chip.dart';
+import '../widgets/label_selector.dart';
 import 'course_reader_screen.dart';
 
 typedef _CourseDraft = ({String assetPath, String title, List<String> labels});
+typedef _CourseEditDraft = ({String title, List<String> labels});
 
 /// Displays a [Project]'s courses with real-time title search, multi-select
-/// label filtering, and course creation.
+/// label filtering, and course creation/editing.
 class ProjectDetailScreen extends StatefulWidget {
   /// Creates a [ProjectDetailScreen] for [initialProject].
   const ProjectDetailScreen({
@@ -22,7 +25,7 @@ class ProjectDetailScreen extends StatefulWidget {
   /// The initial snapshot of the project to display.
   final Project initialProject;
 
-  /// The repository used to load Markdown assets and persist project updates.
+  /// The repository used to discover Markdown assets and persist updates.
   final CoursesRepository repository;
 
   @override
@@ -33,6 +36,8 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
   static const double _maxContentWidth = 720;
 
   late Project _project;
+  late final Future<List<ParsedMarkdownAsset>> _discoveredAssetsFuture;
+  List<ParsedMarkdownAsset>? _cachedDiscoveredAssets;
   String _searchQuery = '';
   Set<String> _selectedLabels = <String>{};
   final TextEditingController _searchController = TextEditingController();
@@ -41,6 +46,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
   void initState() {
     super.initState();
     _project = widget.initialProject;
+    _discoveredAssetsFuture = _safelyDiscoverAssetCourses().then((assets) {
+      _cachedDiscoveredAssets = assets;
+      return assets;
+    });
   }
 
   @override
@@ -101,15 +110,40 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
     );
   }
 
+  Future<List<ParsedMarkdownAsset>> _safelyDiscoverAssetCourses() async {
+    try {
+      return await widget.repository.discoverAssetCourses();
+    } on Object {
+      return const <ParsedMarkdownAsset>[];
+    }
+  }
+
   Future<void> _showAddCourseDialog() async {
-    final availableCourses = widget.repository.getAvailableAssetCourses();
-    if (availableCourses.isEmpty) {
+    final discoveredAssets =
+        _cachedDiscoveredAssets ?? await _discoveredAssetsFuture;
+    if (!mounted) {
       return;
     }
 
+    if (discoveredAssets.isEmpty) {
+      final l10n = AppLocalizations.of(context)!;
+      ScaffoldMessenger.maybeOf(context)
+        ?..clearSnackBars()
+        ..showSnackBar(SnackBar(content: Text(l10n.noAssetCoursesAvailable)));
+      return;
+    }
+
+    final knownLabels = <String>{
+      ..._project.availableLabels,
+      for (final asset in discoveredAssets) ...asset.labels,
+    };
+
     final draft = await showDialog<_CourseDraft>(
       context: context,
-      builder: (_) => _AddCourseDialog(availableCourses: availableCourses),
+      builder: (_) => _AddCourseDialog(
+        availableAssets: discoveredAssets,
+        knownLabels: knownLabels,
+      ),
     );
 
     if (draft == null || !mounted) {
@@ -132,6 +166,47 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
 
     setState(() {
       _project = updatedProject;
+    });
+  }
+
+  Future<void> _showEditCourseDialog(Course course) async {
+    final discoveredAssets =
+        _cachedDiscoveredAssets ?? const <ParsedMarkdownAsset>[];
+
+    final knownLabels = <String>{
+      ..._project.availableLabels,
+      for (final asset in discoveredAssets) ...asset.labels,
+      ...course.labels,
+    };
+
+    final draft = await showDialog<_CourseEditDraft>(
+      context: context,
+      builder: (_) =>
+          _EditCourseDialog(course: course, knownLabels: knownLabels),
+    );
+
+    if (draft == null || !mounted) {
+      return;
+    }
+
+    final updatedCourse = course.copyWith(
+      title: draft.title,
+      labels: draft.labels,
+    );
+    final updatedProject = await widget.repository.updateCourseInProject(
+      _project.id,
+      updatedCourse,
+    );
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _project = updatedProject;
+      _selectedLabels = _selectedLabels.intersection(
+        updatedProject.availableLabels,
+      );
     });
   }
 
@@ -302,13 +377,11 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => _openCourse(course),
+            onLongPress: () => _showEditCourseDialog(course),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 56),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
+                padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: <Widget>[
@@ -344,6 +417,12 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                         ),
                       ),
                     ],
+                    IconButton(
+                      key: Key('edit_course_${course.id}'),
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      tooltip: l10n.editCourseDialogTitle,
+                      onPressed: () => _showEditCourseDialog(course),
+                    ),
                   ],
                 ),
               ),
@@ -442,9 +521,13 @@ class _LabelsFilterDialogState extends State<_LabelsFilterDialog> {
 }
 
 class _AddCourseDialog extends StatefulWidget {
-  const _AddCourseDialog({required this.availableCourses});
+  const _AddCourseDialog({
+    required this.availableAssets,
+    required this.knownLabels,
+  });
 
-  final List<Course> availableCourses;
+  final List<ParsedMarkdownAsset> availableAssets;
+  final Set<String> knownLabels;
 
   @override
   State<_AddCourseDialog> createState() => _AddCourseDialogState();
@@ -453,24 +536,21 @@ class _AddCourseDialog extends StatefulWidget {
 class _AddCourseDialogState extends State<_AddCourseDialog> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleController;
-  late final TextEditingController _labelsController;
   late String _selectedAssetPath;
+  late Set<String> _selectedLabels;
 
   @override
   void initState() {
     super.initState();
-    final initialCourse = widget.availableCourses.first;
-    _selectedAssetPath = initialCourse.assetPath;
-    _titleController = TextEditingController(text: initialCourse.title);
-    _labelsController = TextEditingController(
-      text: initialCourse.labels.join(', '),
-    );
+    final initialAsset = widget.availableAssets.first;
+    _selectedAssetPath = initialAsset.assetPath;
+    _titleController = TextEditingController(text: initialAsset.title ?? '');
+    _selectedLabels = Set<String>.of(initialAsset.labels);
   }
 
   @override
   void dispose() {
     _titleController.dispose();
-    _labelsController.dispose();
     super.dispose();
   }
 
@@ -479,14 +559,14 @@ class _AddCourseDialogState extends State<_AddCourseDialog> {
       return;
     }
 
-    final selectedCourse = widget.availableCourses.firstWhere(
-      (course) => course.assetPath == assetPath,
+    final selectedAsset = widget.availableAssets.firstWhere(
+      (asset) => asset.assetPath == assetPath,
     );
 
     setState(() {
       _selectedAssetPath = assetPath;
-      _titleController.text = selectedCourse.title;
-      _labelsController.text = selectedCourse.labels.join(', ');
+      _titleController.text = selectedAsset.title ?? '';
+      _selectedLabels = Set<String>.of(selectedAsset.labels);
     });
   }
 
@@ -495,16 +575,13 @@ class _AddCourseDialogState extends State<_AddCourseDialog> {
       return;
     }
 
-    final parsedLabels = _labelsController.text
-        .split(',')
-        .map((label) => label.trim())
-        .where((label) => label.isNotEmpty)
-        .toList();
+    final sortedLabels = _selectedLabels.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
     Navigator.of(context).pop<_CourseDraft>((
       assetPath: _selectedAssetPath,
       title: _titleController.text.trim(),
-      labels: parsedLabels,
+      labels: sortedLabels,
     ));
   }
 
@@ -519,61 +596,66 @@ class _AddCourseDialogState extends State<_AddCourseDialog> {
 
     return AlertDialog(
       title: Text(l10n.addCourseDialogTitle),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              DropdownButtonFormField<String>(
-                key: const Key('course_asset_dropdown'),
-                initialValue: _selectedAssetPath,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: l10n.selectMarkdownFile,
-                  border: const OutlineInputBorder(),
-                ),
-                items: <DropdownMenuItem<String>>[
-                  for (final course in widget.availableCourses)
-                    DropdownMenuItem<String>(
-                      value: course.assetPath,
-                      child: Text(
-                        '${_assetFileName(course.assetPath)} — ${course.title}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                DropdownButtonFormField<String>(
+                  key: const Key('course_asset_dropdown'),
+                  initialValue: _selectedAssetPath,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: l10n.selectMarkdownFile,
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: <DropdownMenuItem<String>>[
+                    for (final asset in widget.availableAssets)
+                      DropdownMenuItem<String>(
+                        value: asset.assetPath,
+                        child: Text(
+                          asset.title != null
+                              ? '${_assetFileName(asset.assetPath)} — ${asset.title}'
+                              : _assetFileName(asset.assetPath),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                ],
-                onChanged: _onAssetSelected,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('course_title_field'),
-                controller: _titleController,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  hintText: l10n.courseTitleHint,
-                  border: const OutlineInputBorder(),
+                  ],
+                  onChanged: _onAssetSelected,
                 ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return l10n.courseTitleRequired;
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('course_labels_field'),
-                controller: _labelsController,
-                textInputAction: TextInputAction.done,
-                decoration: InputDecoration(
-                  hintText: l10n.courseLabelsHint,
-                  border: const OutlineInputBorder(),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const Key('course_title_field'),
+                  controller: _titleController,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    hintText: l10n.courseTitleHint,
+                    border: const OutlineInputBorder(),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return l10n.courseTitleRequired;
+                    }
+                    return null;
+                  },
                 ),
-                onFieldSubmitted: (_) => _submit(),
-              ),
-            ],
+                const SizedBox(height: 12),
+                LabelSelector(
+                  availableLabels: widget.knownLabels,
+                  selectedLabels: _selectedLabels,
+                  onChanged: (updatedLabels) {
+                    setState(() {
+                      _selectedLabels = updatedLabels;
+                    });
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -586,6 +668,108 @@ class _AddCourseDialogState extends State<_AddCourseDialog> {
           key: const Key('confirm_add_course_button'),
           onPressed: _submit,
           child: Text(l10n.add),
+        ),
+      ],
+    );
+  }
+}
+
+class _EditCourseDialog extends StatefulWidget {
+  const _EditCourseDialog({required this.course, required this.knownLabels});
+
+  final Course course;
+  final Set<String> knownLabels;
+
+  @override
+  State<_EditCourseDialog> createState() => _EditCourseDialogState();
+}
+
+class _EditCourseDialogState extends State<_EditCourseDialog> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  late final TextEditingController _titleController;
+  late Set<String> _selectedLabels;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: widget.course.title);
+    _selectedLabels = Set<String>.of(widget.course.labels);
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    final sortedLabels = _selectedLabels.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+    Navigator.of(context).pop<_CourseEditDraft>((
+      title: _titleController.text.trim(),
+      labels: sortedLabels,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
+    return AlertDialog(
+      title: Text(l10n.editCourseDialogTitle),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                TextFormField(
+                  key: const Key('edit_course_title_field'),
+                  controller: _titleController,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    hintText: l10n.courseTitleHint,
+                    border: const OutlineInputBorder(),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return l10n.courseTitleRequired;
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                LabelSelector(
+                  availableLabels: widget.knownLabels,
+                  selectedLabels: _selectedLabels,
+                  onChanged: (updatedLabels) {
+                    setState(() {
+                      _selectedLabels = updatedLabels;
+                    });
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const Key('confirm_edit_course_button'),
+          onPressed: _submit,
+          child: Text(l10n.save),
         ),
       ],
     );

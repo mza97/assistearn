@@ -1,3 +1,8 @@
+---
+title: Programmation Asynchrone en Dart
+labels: [Dart, Async, Flutter]
+---
+
 # Programmation Asynchrone en Dart
 
 Dart est un langage mono-thread basé sur une boucle d'événements (*event loop*). Pour éviter de bloquer l'interface utilisateur lors d'opérations lentes (réseau, lecture disque, base de données), on utilise `Future`, `async` et `await`.
