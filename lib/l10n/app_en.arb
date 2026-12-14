@@ -1,0 +1,48 @@
+{
+  "@@locale": "en",
+  "appTitle": "Assistearn",
+  "projectsTitle": "PROJECTS",
+  "newProject": "New project",
+  "createProjectDialogTitle": "Create a project",
+  "projectNameHint": "Project name (e.g. Air France)",
+  "projectNameRequired": "Please enter a project name",
+  "cancel": "Cancel",
+  "create": "Create",
+  "delete": "Delete",
+  "deleteProjectDialogTitle": "Delete project",
+  "deleteProjectConfirmation": "Are you sure you want to delete \"{projectName}\"?",
+  "courseCount": "{count, plural, =0{0 .md courses} =1{1 .md course} other{{count} .md courses}}",
+  "searchHint": "Search...",
+  "clearSearchTooltip": "Clear search",
+  "labelsFilter": "Labels",
+  "clearFilters": "Reset",
+  "apply": "Apply",
+  "noCoursesFound": "No courses found",
+  "addCourse": "Add a course",
+  "addCourseDialogTitle": "Add a course to project",
+  "selectMarkdownFile": "Markdown file (.md)",
+  "courseTitleHint": "Course title (e.g. Spring Architecture)",
+  "courseTitleRequired": "Please enter a title",
+  "courseLabelsHint": "Comma-separated labels (e.g. Java, Spring)",
+  "add": "Add",
+  "allLabelsSelected": "All labels",
+  "selectedLabelsCount": "{count} label(s)",
+  "@selectedLabelsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "copiedToClipboard": "Code copied to clipboard",
+  "copyCodeTooltip": "Copy code",
+  "codeCopied": "Code copied",
+  "courseLoadError": "Unable to load course content.",
+  "decreaseFontSize": "Decrease text size",
+  "increaseFontSize": "Increase text size",
+  "languageSwitchTooltip": "Switch language",
+  "languageCodeFr": "FR",
+  "languageCodeEn": "EN",
+  "languageFrenchName": "French",
+  "languageEnglishName": "English"
+}
